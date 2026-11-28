@@ -128,6 +128,123 @@ public class SubmitReq extends MM7Request implements HasContent {
 		return timeStamp;
 	}
 
+	/**
+	 * Parses a SubmitReq (needed when acting as a relay/proxy that receives
+	 * SubmitReq from a client and forwards it to the MMSC). Mirrors
+	 * {@link #save(Element)}; all fields are optional.
+	 */
+	@Override
+	public void load(Element element) {
+		super.load(element);
+
+		Element body = element.getChild("Body", MM7Message.ENVELOPE);
+		Element req = body.getChild("SubmitReq", namespace);
+		if (req == null) {
+			return;
+		}
+
+		setMm7Version(req.getChildTextTrim("MM7Version", namespace));
+
+		// VASPID / VASID / SenderAddress live inside SenderIdentification
+		Element si = req.getChild("SenderIdentification", namespace);
+		if (si != null) {
+			setVaspId(si.getChildTextTrim("VASPID", namespace));
+			setVasId(si.getChildTextTrim("VASID", namespace));
+			setRelayServerId(si.getChildTextTrim("MMSRelayServerID", namespace));
+			Element sa = si.getChild("SenderAddress", namespace);
+			if (sa != null) {
+				setSenderAddress(loadAddress(sa, null));
+			}
+		}
+
+		Element r = req.getChild("Recipients", namespace);
+		if (r != null) {
+			for (RecipientType type : RecipientType.values()) {
+				Element group = r.getChild(type.toString(), namespace);
+				if (group != null) {
+					for (Element a : group.getChildren()) {
+						Address address = new Address();
+						address.load(a);
+						address.setRecipientType(type);
+						recipients.add(address);
+					}
+				}
+			}
+		}
+
+		serviceCode = req.getChildTextTrim("ServiceCode", namespace);
+		linkedId = req.getChildTextTrim("LinkedID", namespace);
+		String mc = req.getChildTextTrim("MessageClass", namespace);
+		if (mc != null && MessageClass.map.containsKey(mc)) {
+			messageClass = MessageClass.map.get(mc);
+		}
+		String ts = req.getChildTextTrim("TimeStamp", namespace);
+		if (ts != null) {
+			timeStamp = new RelativeDate(ts).toDate();
+		}
+		String rcs = req.getChildTextTrim("ReplyChargingSize", namespace);
+		if (rcs != null && !rcs.isEmpty()) {
+			replyChargingSize = Integer.valueOf(rcs);
+		}
+		replyDeadline = relativeDate(req, "ReplyDeadline");
+		earlistDeliveryTime = relativeDate(req, "EarlistDeliveryTime");
+		expiryDate = relativeDate(req, "ExpiryDate");
+		deliveryReport = bool(req, "DeliveryReport");
+		readReply = bool(req, "ReadReply");
+		String p = req.getChildTextTrim("Priority", namespace);
+		if (p != null && !p.isEmpty()) {
+			priority = Priority.valueOf(p.toUpperCase());
+		}
+		subject = req.getChildTextTrim("Subject", namespace);
+		String cp = req.getChildTextTrim("ChargedParty", namespace);
+		if (cp != null) {
+			chargedParty = ChargedParty.map.get(cp);
+		}
+		chargedPartyId = req.getChildTextTrim("ChargedPartyID", namespace);
+		distributionIndicator = bool(req, "DistributionIndicator");
+		applicID = req.getChildTextTrim("ApplicID", namespace);
+		replyApplicID = req.getChildTextTrim("ReplyApplicID", namespace);
+		auxApplicId = req.getChildTextTrim("AuxApplicId", namespace);
+		String cc = req.getChildTextTrim("ContentClass", namespace);
+		if (cc != null) {
+			contentClass = ContentClass.map.get(cc);
+		}
+		drmContent = bool(req, "DRMContent");
+		Element c = req.getChild("Content", namespace);
+		if (c != null) {
+			String aa = c.getAttributeValue("allowAdaptations");
+			if (aa == null) {
+				aa = c.getAttributeValue("allowAdaptations", namespace);
+			}
+			if (aa != null) {
+				allowAdaptations = Boolean.valueOf(aa.trim());
+			}
+		}
+	}
+
+	/** SenderAddress is either a typed child (ShortCode/Number/RFC2822Address) or plain text. */
+	private static Address loadAddress(Element holder, RecipientType type) {
+		Address address = new Address();
+		List<Element> children = holder.getChildren();
+		if (!children.isEmpty()) {
+			address.load(children.get(0));
+		} else {
+			address.setAddress(holder.getTextTrim());
+		}
+		address.setRecipientType(type);
+		return address;
+	}
+
+	private RelativeDate relativeDate(Element req, String name) {
+		String v = req.getChildTextTrim(name, namespace);
+		return v == null || v.isEmpty() ? null : new RelativeDate(v);
+	}
+
+	private Boolean bool(Element req, String name) {
+		String v = req.getChildTextTrim(name, namespace);
+		return v == null || v.isEmpty() ? null : Boolean.valueOf(v.toLowerCase());
+	}
+
 	public Element save(Element parent) {
 		Element e = super.save(parent);
 		e.setName("SubmitReq");

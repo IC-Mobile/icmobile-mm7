@@ -36,7 +36,8 @@ public class Address implements JDOMSupport {
 	}
 
 	public enum AddressType {
-		RFC822_ADDRESS("RFC822Address"), NUMBER("Number"), SHORT_CODE("ShortCode");
+		// 3GPP TS 23.140 MM7 schema element name is RFC2822Address
+		RFC822_ADDRESS("RFC2822Address"), NUMBER("Number"), SHORT_CODE("ShortCode");
 
 		private AddressType(String display) {
 			this.display = display;
@@ -129,13 +130,20 @@ public class Address implements JDOMSupport {
 			}
 		}
 		addressType = AddressType.map.get(e.getName());
+		if (addressType == null && "RFC822Address".equals(e.getName())) {
+			addressType = AddressType.RFC822_ADDRESS; // legacy/non-standard name
+		}
 		id = e.getAttributeValue("id");
-		address = e.getText();
+		address = e.getTextTrim();
 	}
 
 	@Override
 	public Element save(Element parent) {
-		Element e = new Element(addressType.toString(), parent.getNamespace());
+		AddressType type = addressType;
+		if (type == null) {
+			type = address != null && address.contains("@") ? AddressType.RFC822_ADDRESS : AddressType.NUMBER;
+		}
+		Element e = new Element(type.toString(), parent.getNamespace());
 		if (displayOnly) {
 			e.setAttribute("displayOnly", Boolean.toString(displayOnly), parent.getNamespace());
 		}

@@ -24,10 +24,10 @@ package net.instantcom.mm7;
 interface About {
 
 	/** Default MM7 version used */
-	String MM7_VERSION = "6.7.0";
+	String MM7_VERSION = "6.8.0";
 
 	/** Default MM7 XML namespace used */
-	String MM7_NAMESPACE = "http://www.3gpp.org/ftp/Specs/archive/23_series/23.140/schema/REL-6-MM7-6-7";
+	String MM7_NAMESPACE = "http://www.3gpp.org/ftp/Specs/archive/23_series/23.140/schema/REL-6-MM7-1-4";
 
 	/** Library version */
 	String VERSION = "0.9.0";
