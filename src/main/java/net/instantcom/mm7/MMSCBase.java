@@ -24,6 +24,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 /**
  *
@@ -47,8 +49,19 @@ public abstract class MMSCBase implements MMSC {
 		return (SubmitRsp) rsp;
 	}
 
+	/**
+	 * Posts the request and parses the reply.
+	 * <p>
+	 * Connection reuse: {@link HttpURLConnection} keeps a JVM-wide keep-alive
+	 * pool per host (size: {@code -Dhttp.maxConnections}, default 5). A socket
+	 * goes back to that pool only if the response body is fully read and the
+	 * stream closed <i>without</i> calling {@code disconnect()}. So on success we
+	 * drain + close and leave the socket pooled; on any failure we
+	 * {@code disconnect()} so a broken connection is never reused.
+	 */
 	private MM7Response post(MM7Request request) throws MM7Error {
 		HttpURLConnection conn = null;
+		boolean reusable = false;
 		try {
 			final MM7Context ctx = getContext();
 			final URL u = new URL(getUrl());
@@ -57,6 +70,8 @@ public abstract class MMSCBase implements MMSC {
 			conn.setDoInput(true);
 			conn.setDoOutput(true);
 			conn.setUseCaches(false);
+			conn.setConnectTimeout(ctx.getConnectTimeout());
+			conn.setReadTimeout(ctx.getReadTimeout());
 
 			conn.setRequestMethod("POST");
 			conn.setRequestProperty("Content-Type", request.getSoapContentType());
@@ -67,15 +82,10 @@ public abstract class MMSCBase implements MMSC {
 			// HTTP Basic authorization
 			if (ctx.getUsername() != null) {
 				String authString = ctx.getUsername() + ':' + ctx.getPassword();
-				try {
-					ByteArrayOutputStream buffer = new ByteArrayOutputStream(128);
-					OutputStream buffer64 = ctx.newBase64OutputStream(buffer);
-					buffer64.write(authString.getBytes("iso-8859-1"));
-					buffer64.close();
-					conn.setRequestProperty("Authorization", "Basic " + buffer.toString("iso-8859-1"));
-				} catch (IOException ioe) {
-					throw new RuntimeException("Failed to add HTTP Basic Authorization header", ioe);
-				}
+				String encoding3 = Base64.getEncoder().encodeToString(
+						authString.getBytes(StandardCharsets.UTF_8));
+				conn.setRequestProperty("Authorization", "Basic " + encoding3);
+
 			}
 
 			final OutputStream out = conn.getOutputStream();
@@ -99,11 +109,10 @@ public abstract class MMSCBase implements MMSC {
 					}
 				}
 				try {
-					return (MM7Response) MM7Message.load(in, contentType, getContext());
+					// parsers may close the stream themselves; shield it so we can drain it below
+					return (MM7Response) MM7Message.load(new NonClosingInputStream(in), contentType, getContext());
 				} finally {
-					if (in != null) {
-						in.close();
-					}
+					reusable = drainAndClose(in);
 				}
 			} else {
 				throw new MM7Error("unexpected content type: " + contentType + ", status: " + //
@@ -111,11 +120,39 @@ public abstract class MMSCBase implements MMSC {
 						conn.getContent());
 			}
 		} catch (IOException ioe) {
+			reusable = false;
 			throw new MM7Error("IO error: " + ioe.getMessage(), ioe);
 		} finally {
-			if (conn != null) {
+			if (conn != null && !reusable) {
 				conn.disconnect();
 			}
+		}
+	}
+
+	/** Reads the rest of the body and closes it; true if the connection can go back to the pool. */
+	private static boolean drainAndClose(InputStream in) {
+		if (in == null) {
+			return false;
+		}
+		try (InputStream body = in) {
+			byte[] buf = new byte[8192];
+			while (body.read(buf) != -1) {
+				// discard
+			}
+			return true;
+		} catch (IOException e) {
+			return false;
+		}
+	}
+
+	private static final class NonClosingInputStream extends java.io.FilterInputStream {
+		NonClosingInputStream(InputStream in) {
+			super(in);
+		}
+
+		@Override
+		public void close() {
+			// owner (post) drains and closes the real stream
 		}
 	}
 

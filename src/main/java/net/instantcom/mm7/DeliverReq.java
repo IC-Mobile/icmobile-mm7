@@ -107,7 +107,11 @@ public class DeliverReq extends MM7Request implements HasContent {
 		setApplicId(req.getChildTextTrim("ApplicID", namespace));
 		setReplyApplicId(req.getChildTextTrim("ReplyApplicID", namespace));
 		setAuxApplicInfo(req.getChildTextTrim("AuxApplicInfo", namespace));
-		setPriority(Priority.valueOf(req.getChildTextTrim("Priority", namespace).toUpperCase()));
+		// Priority is optional in MM7 DeliverReq
+		String priority = req.getChildTextTrim("Priority", namespace);
+		if (priority != null && !priority.isEmpty()) {
+			setPriority(Priority.valueOf(priority.toUpperCase()));
+		}
 		setTimeStamp(new RelativeDate(req.getChildTextTrim("TimeStamp", namespace)).toDate());
 
 	}

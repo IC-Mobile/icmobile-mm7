@@ -147,9 +147,22 @@ public class BasicContent implements Content {
 		if (contentId == null) {
 			contentId = getContentId();
 		}
+		// The delimiter lines must use the boundary declared in the Content-Type
+		// header. Content parsed from a request keeps the sender's header (and its
+		// boundary), so prefer that over the generated one.
+		String type = getContentType();
+		String delimiter = null;
+		if (type != null) {
+			delimiter = new ContentType(type).getParameter("boundary");
+		}
+		if (delimiter == null || delimiter.isEmpty()) {
+			delimiter = boundary != null ? boundary : "==Multipart==" + UUID.randomUUID().toString();
+			type = (type != null ? type : "multipart/mixed") + "; boundary=\"" + delimiter + "\"";
+		}
+
 		StringBuilder b = new StringBuilder();
 		b.append("\r\nContent-Type: ");
-		b.append(getContentType());
+		b.append(type);
 		if (contentId != null) {
 			b.append("\r\nContent-ID: <" + contentId + ">");
 		}
@@ -159,14 +172,14 @@ public class BasicContent implements Content {
 		for (Content c : getParts()) {
 			b.setLength(0);
 			b.append("\r\n--");
-			b.append(boundary);
+			b.append(delimiter);
 			out.write(b.toString().getBytes("iso-8859-1"));
 			c.writeTo(out, null, ctx);
 		}
 
 		b.setLength(0);
 		b.append("\r\n--");
-		b.append(boundary);
+		b.append(delimiter);
 		b.append("--");
 		out.write(b.toString().getBytes("iso-8859-1"));
 	}

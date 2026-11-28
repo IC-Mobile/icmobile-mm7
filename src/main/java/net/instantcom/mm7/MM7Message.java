@@ -64,7 +64,7 @@ public class MM7Message implements JDOMSupport {
 	 */
 	public static MM7Message load(InputStream in, String contentType, MM7Context ctx) throws IOException, MM7Error {
 		ContentType ct = new ContentType(contentType);
-		BasicContent content = fromStream(in, ct);
+		BasicContent content = fromStream(in, ct, ctx);
 		SoapContent soap = null;
 		if (content.getParts() != null) {
 			String start = (String) ct.getParameter("start");
@@ -100,6 +100,10 @@ public class MM7Message implements JDOMSupport {
 		Document doc = soap.getDoc();
 
 		Element body = doc.getRootElement().getChild("Body", ENVELOPE);
+		if (body == null || body.getChildren().isEmpty()) {
+			throw new MM7Error("SOAP 1.1 Body not found or empty (envelope namespace: "
+					+ doc.getRootElement().getNamespaceURI() + ")");
+		}
 		Element e = (Element) body.getChildren().get(0);
 		String message = e.getName();
 
@@ -207,23 +211,23 @@ public class MM7Message implements JDOMSupport {
 		w.flush();
 	}
 
-	private static BasicContent fromPart(MIMEPart part, ContentType contentType) throws IOException {
+	private static boolean isSoapType(ContentType contentType) {
+		String mime = contentType.getMimeTypeWithoutParams();
+		return "text/xml".equals(mime) || "application/xml".equals(mime) || "application/soap+xml".equals(mime);
+	}
+
+	private static BasicContent fromPart(MIMEPart part, ContentType contentType, MM7Context ctx) throws IOException {
 		BasicContent result;
-		if (contentType.getPrimaryType().equals("text") || contentType.getSubType().equals("smilx")
-				|| contentType.getMimeTypeWithoutParams().equals("application/xml")) {
-			if (contentType.getSubType().equals("xml")) {
-				result = new SoapContent(part.readOnce());
-			} else {
-				TextContent text = new TextContent();
-				String encoding = contentType.getParameter("charset");
-				if (encoding == null) {
-					encoding = "iso-8859-1";
-				}
-				text.setText(new String(BinaryContent.toByteArray(part.readOnce(), 1024, 256 * 1024), encoding));
-				result = text;
-			}
+		if (isSoapType(contentType)) {
+			result = new SoapContent(part.readOnce());
+		} else if (contentType.getPrimaryType().equals("text") || contentType.getSubType().equals("smilx")) {
+			TextContent text = new TextContent();
+			text.setText(TextContent.decode(
+					BinaryContent.toByteArray(part.readOnce(), 1024, ctx.getMaxTextPartSize()),
+					contentType.getParameter("charset")));
+			result = text;
 		} else {
-			result = new BinaryContent(part.getContentType(), part.readOnce());
+			result = new BinaryContent(part.getContentType(), part.readOnce(), ctx.getMaxBinaryPartSize());
 		}
 		result.setContentType(part.getContentType());
 		result.setContentId(part.getContentId());
@@ -231,7 +235,7 @@ public class MM7Message implements JDOMSupport {
 		return result;
 	}
 
-	private static BasicContent fromStream(InputStream in, ContentType contentType) throws IOException {
+	private static BasicContent fromStream(InputStream in, ContentType contentType, MM7Context ctx) throws IOException {
 		if (in == null) {
 			throw new NullPointerException("input stream is null");
 		}
@@ -244,10 +248,10 @@ public class MM7Message implements JDOMSupport {
 				BasicContent content;
 				ContentType partType = new ContentType(part.getContentType());
 				if (partType.isMultipart()) {
-					content = fromStream(part.readOnce(), partType);
+					content = fromStream(part.readOnce(), partType, ctx);
 					part.close();
 				} else {
-					content = fromPart(part, partType);
+					content = fromPart(part, partType, ctx);
 					part.close();
 				}
 				content.setContentId(part.getContentId());
@@ -256,19 +260,15 @@ public class MM7Message implements JDOMSupport {
 				contents.add(content);
 			}
 			result = new BasicContent(contents);
-		} else if (contentType.getMimeTypeWithoutParams().equals("text/xml") 
-				|| contentType.getMimeTypeWithoutParams().equals("application/xml")) {
+		} else if (isSoapType(contentType)) {
 			result = new SoapContent(in);
 		} else if (contentType.getPrimaryType().equals("text")) {
 			TextContent text = new TextContent();
-			String encoding = new ContentType(contentType).getParameter("charset");
-			if (encoding == null) {
-				encoding = "iso-8859-1";
-			}
-			text.setText(new String(BinaryContent.toByteArray(in, 1024, 256 * 1024), encoding));
+			text.setText(TextContent.decode(BinaryContent.toByteArray(in, 1024, ctx.getMaxTextPartSize()),
+					contentType.getParameter("charset")));
 			result = text;
 		} else {
-			result = new BinaryContent(contentType.getMimeType(), in);
+			result = new BinaryContent(contentType.getMimeType(), in, ctx.getMaxBinaryPartSize());
 		}
 		result.setContentType(contentType.getMimeType());
 		return result;
@@ -351,8 +351,11 @@ public class MM7Message implements JDOMSupport {
 			throw new IllegalStateException("can't autodetect MM7 namespace: " + body.toString());
 		}
 
+		// SOAP Header (and TransactionID) is optional in practice; don't fail without it
 		Element header = element.getChild("Header", element.getNamespace());
-		setTransactionId(header.getChildTextTrim("TransactionID", namespace));
+		if (header != null) {
+			setTransactionId(header.getChildTextTrim("TransactionID", namespace));
+		}
 	}
 
 	@Override

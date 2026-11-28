@@ -1,0 +1,47 @@
+name: Build and Publish
+
+# Set <version> in pom.xml by hand (e.g. 1.1.0).
+# - Pull request to main: build + test; fails if the version was not bumped.
+# - Merge to main: build + test, publish to GitHub Packages, tag vX.Y.Z, create GitHub Release.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write # tag + release
+  packages: write # publish
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # tags are needed for the version check
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: "11"
+          cache: maven
+          server-id: github # matches <distributionManagement> id in pom.xml
+
+      - name: Check version
+        id: version
+        run: bash .github/scripts/check-version.sh "${{ github.event_name }}"
+
+      - name: Build and test
+        run: mvn -B verify
+
+      - name: Publish and release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.version.outputs.released == 'false'
+        run: |
+          mvn -B deploy -DskipTests
+          bash .github/scripts/create-release.sh "${{ steps.version.outputs.version }}"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}

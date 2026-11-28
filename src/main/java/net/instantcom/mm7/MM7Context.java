@@ -79,6 +79,18 @@ public class MM7Context {
 		return useFirstContentFoundIfHrefIsInvalid;
 	}
 
+	/**
+	 * @return true if a third-party BASE64 stream (commons-codec, javax.mail,
+	 *         ...) is configured or found on the classpath. When false, callers
+	 *         should fall back to {@link java.util.Base64#getMimeEncoder()}.
+	 */
+	public boolean hasBase64OutputStream() {
+		if (base64OutputStream == null) {
+			initializeBase64OutputStream();
+		}
+		return base64OutputStreamConstructor != null;
+	}
+
 	public OutputStream newBase64OutputStream(OutputStream out) {
 		if (base64OutputStream == null) {
 			initializeBase64OutputStream();
@@ -172,6 +184,46 @@ public class MM7Context {
 		}
 	}
 
+	/** Max bytes of a single binary MIME part (image/audio/video). Larger parts fail instead of being truncated. */
+	public int getMaxBinaryPartSize() {
+		return maxBinaryPartSize;
+	}
+
+	public void setMaxBinaryPartSize(int maxBinaryPartSize) {
+		this.maxBinaryPartSize = maxBinaryPartSize;
+	}
+
+	/** Max bytes of a single text MIME part. */
+	public int getMaxTextPartSize() {
+		return maxTextPartSize;
+	}
+
+	public void setMaxTextPartSize(int maxTextPartSize) {
+		this.maxTextPartSize = maxTextPartSize;
+	}
+
+	/** HTTP connect timeout to the MMSC in ms (0 = infinite). */
+	public int getConnectTimeout() {
+		return connectTimeout;
+	}
+
+	public void setConnectTimeout(int connectTimeout) {
+		this.connectTimeout = connectTimeout;
+	}
+
+	/** HTTP read timeout to the MMSC in ms (0 = infinite). */
+	public int getReadTimeout() {
+		return readTimeout;
+	}
+
+	public void setReadTimeout(int readTimeout) {
+		this.readTimeout = readTimeout;
+	}
+
+	private int maxBinaryPartSize = 10 * 1024 * 1024;
+	private int maxTextPartSize = 1024 * 1024;
+	private int connectTimeout = 10_000;
+	private int readTimeout = 30_000;
 	private Class<? extends OutputStream> base64OutputStream;
 	private Constructor<? extends OutputStream> base64OutputStreamConstructor;
 	private Format jdomFormat;

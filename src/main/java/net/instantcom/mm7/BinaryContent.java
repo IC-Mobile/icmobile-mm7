@@ -24,6 +24,14 @@ import java.io.OutputStream;
 
 public class BinaryContent extends BasicContent {
 
+	private static final java.util.regex.Pattern NAME_PARAM = java.util.regex.Pattern
+			.compile("(?i);\\s*name\\s*=");
+
+	/** RFC 2045 quoted-string: wrap in quotes, escape backslash and quote. */
+	static String quote(String value) {
+		return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+	}
+
 	/**
 	 * Reads up to <code>len</code> bytes from <code>in</code> and writes them
 	 * to <code>dest</code> starting with <code>off</code>. Returns number of
@@ -74,6 +82,13 @@ public class BinaryContent extends BasicContent {
 
 			// We've filled up a buffer
 			if (pos == buffer.length) {
+				// At the limit: fail loudly instead of silently truncating
+				if (buffer.length >= maxSize) {
+					if (in.read() != -1) {
+						throw new IOException("MIME part exceeds maximum size of " + maxSize + " bytes");
+					}
+					break;
+				}
 				// Calculate new buffer length
 				int newLen = buffer.length * 2;
 
@@ -103,7 +118,7 @@ public class BinaryContent extends BasicContent {
 	}
 
 	public BinaryContent(String contentType, InputStream in) throws IOException {
-        this(contentType, in, 2 * 1024 * 1024);
+        this(contentType, in, 10 * 1024 * 1024);
 	}
 
 	public BinaryContent(String contentType, InputStream in, int maxSize) throws IOException {
@@ -124,13 +139,18 @@ public class BinaryContent extends BasicContent {
 			contentId = getContentId();
 		}
 
+		// Content-Location comes from the sender: strip CR/LF so it can't inject headers
+		String location = getContentLocation() == null ? null : getContentLocation().replaceAll("[\\r\\n]", "").trim();
+		boolean hasLocation = location != null && !location.isEmpty();
+
 		StringBuilder b = new StringBuilder();
 		b.append("\r\nContent-Type: ").append(getContentType());
-		
-		if(getContentLocation() != null && !getContentLocation().equals("")){
-			b.append(";Name=\"").append(getContentLocation()).append("\"");
+
+		// add name= only if the original Content-Type doesn't already carry one
+		if (hasLocation && !NAME_PARAM.matcher(String.valueOf(getContentType())).find()) {
+			b.append("; name=").append(quote(location));
 		}
-		
+
 		if (contentId != null) {
 			b.append("\r\nContent-ID: <" + contentId + ">");
 		}
@@ -142,9 +162,9 @@ public class BinaryContent extends BasicContent {
 		    b.append("\r\nContent-Transfer-Encoding: BASE64");
 		}
 
-		if(this.getContentLocation() != null) {
-			b.append("\r\nContent-Location: ").append(this.getContentLocation());
-			b.append("\r\nContent-Disposition: Attachment; Filename=").append(this.getContentLocation());
+		if (hasLocation) {
+			b.append("\r\nContent-Location: ").append(location);
+			b.append("\r\nContent-Disposition: attachment; filename=").append(quote(location));
 		}
 		b.append("\r\n\r\n");
 		out.write(b.toString().getBytes("iso-8859-1"));
@@ -152,11 +172,16 @@ public class BinaryContent extends BasicContent {
 		if(sevenBit){
 			out.write(data);
 			out.flush();
-		} else {
+		} else if (ctx.hasBase64OutputStream()) {
 			OutputStream base64out = ctx.newBase64OutputStream(out);
-			
+
 			base64out.write(data);
 			base64out.flush();
+		} else {
+			// No commons-codec/javax.mail on the classpath: use the JDK MIME encoder
+			// (76-char lines, CRLF separators, as required for MIME bodies)
+			out.write(java.util.Base64.getMimeEncoder().encode(data));
+			out.flush();
 		}
 		
 	}

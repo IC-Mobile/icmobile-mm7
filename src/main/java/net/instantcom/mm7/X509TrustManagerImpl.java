@@ -8,6 +8,14 @@ import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.List;
 
+/**
+ * @deprecated <b>Insecure — do not use.</b> Only used by the deprecated
+ *             {@link X509SecureMMSC}. Builds its trust store via
+ *             {@link X509KeyStoreInitializer}, which trusts whatever certificate
+ *             the listed hosts present at startup without validating it. Use the
+ *             JVM's standard trust store ({@code -Djavax.net.ssl.trustStore=...}).
+ */
+@Deprecated
 public class X509TrustManagerImpl implements X509TrustManager {
 
     private static final String DEFAULT_CA_KS_PASSPHRASE = "changeit";

@@ -13,7 +13,14 @@ import static net.instantcom.mm7.X509TrustManagerImpl.TLS_PROTOCOL;
 
 /**
  * Created by amib on 7/4/2016.
+ *
+ * @deprecated <b>Insecure — do not use.</b> Connects to each host at startup and
+ *             adds whatever certificate the server presents to the trust store
+ *             <i>without validating it</i> ("trust on first use"). Anyone able
+ *             to intercept that first connection gets permanently trusted. Only
+ *             used by the deprecated {@link X509SecureMMSC}.
  */
+@Deprecated
 public class X509KeyStoreInitializer {
 
 
