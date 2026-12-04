@@ -4,7 +4,7 @@
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.icmobile.wireless</groupId>
 	<artifactId>icmobile-mm7</artifactId>
-	<version>1.1.10</version>
+	<version>1.1.11</version>
 
 	<name>IC Mobile MM7 Client</name>
 	<description>IC Mobile MMS MM7 Client</description>
