@@ -173,10 +173,12 @@ public class BinaryContent extends BasicContent {
 			out.write(data);
 			out.flush();
 		} else if (ctx.hasBase64OutputStream()) {
-			OutputStream base64out = ctx.newBase64OutputStream(out);
-
+			// Third-party encoders (commons-codec, javax.mail) write the last partial
+			// 3-byte group and the '=' padding only on close(); flush() is not enough.
+			// Close the encoder, but keep the multipart stream open for the next part.
+			OutputStream base64out = ctx.newBase64OutputStream(new NonClosingOutputStream(out));
 			base64out.write(data);
-			base64out.flush();
+			base64out.close();
 		} else {
 			// No commons-codec/javax.mail on the classpath: use the JDK MIME encoder
 			// (76-char lines, CRLF separators, as required for MIME bodies)
@@ -194,6 +196,23 @@ public class BinaryContent extends BasicContent {
     public byte[] getData() {
         return data;
     }
+
+	/** Passes writes through; close() only flushes so the underlying stream stays open. */
+	private static final class NonClosingOutputStream extends java.io.FilterOutputStream {
+		NonClosingOutputStream(OutputStream out) {
+			super(out);
+		}
+
+		@Override
+		public void write(byte[] b, int off, int len) throws IOException {
+			out.write(b, off, len);
+		}
+
+		@Override
+		public void close() throws IOException {
+			out.flush();
+		}
+	}
 
 	private byte[] data;
 }
